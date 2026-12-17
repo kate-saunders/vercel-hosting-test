@@ -1,0 +1,54 @@
+name: Publish to Vercel
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  pull-requests: write
+concurrency: vercel-${{ github.ref }}
+env:
+  VERCEL_ORG_ID: team_dzPBdIvypjPRS2Hl9AqOcgzK
+  VERCEL_PROJECT_ID: prj_bGzDv85BjuZDu6PiWywuR7HnXHdA
+jobs:
+  preview:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment: preview
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: npm install --global vercel@69.2.0
+      - name: Publish a preview
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          vercel pull --yes --environment=preview
+          vercel build
+          vercel deploy --prebuilt > deploy.txt
+          url=$(grep -o 'https://[a-z0-9-]*\.vercel\.app' deploy.txt | head -1)
+          test -n "$url"
+          echo "PREVIEW_URL=$url" >> "$GITHUB_ENV"
+      - name: Post the preview link on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "Preview ready, $PREVIEW_URL"
+  live:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: npm install --global vercel@69.2.0
+      - name: Publish live
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          vercel pull --yes --environment=production
+          vercel build --prod
+          vercel deploy --prebuilt --prod
